@@ -1,43 +1,47 @@
 # Pitch Guide for REAPER
 
-用 REAPER 练唱和录音时，显示参考旋律、话筒音高和当前得分。每个 Pitch Guide 实例可以选择一条参考 MIDI 轨，轨道静音时也可以用来打分。
+[简体中文](README.zh-CN.md)
 
-![Pitch Guide 的实时音高走带](Pitch%20Guide%20-%20Live%20trace.jpg)
+Pitch Guide shows a scrolling pitch lane and live score for vocal practice and recording in REAPER. Each instance follows one MIDI reference track, including muted tracks.
 
-## 安装
+![Pitch Guide showing the reference melody and live vocal pitch](Pitch%20Guide%20-%20Live%20trace.jpg)
 
-使用 REAPER 7。Windows 下，在仓库目录运行下面的命令，再重启 REAPER。安装脚本会把 JSFX 和 ReaScript 复制到资源目录，并在已有的启动脚本中加入 Pitch Guide 的启动代码。
+## Installation
+
+Use REAPER 7. On Windows, run the installer from the repository and restart REAPER. The installer copies the JSFX and ReaScripts into the resource directory and configures the bridge to start with REAPER.
 
 ```powershell
 .\Install.ps1
 ```
 
-便携版 REAPER 可以用 `-ResourcePath` 指定资源目录。在 REAPER 中选择 **Options → Show REAPER resource path in explorer/finder** 可以找到当前目录。
+For a portable installation, use `-ResourcePath` to specify the resource directory. In REAPER, choose **Options → Show REAPER resource path in explorer/finder** to find it.
 
-### 手动安装
+### Manual installation
 
-1. 把 `Pitch Guide.jsfx` 复制到资源目录的 `Effects/City Blue/`。
-2. 把三个 `.lua` 文件复制到资源目录的 `Scripts/City Blue/`。
-3. 在 `Scripts/__startup.lua` 文件开头加入下面的代码。有现成的启动脚本时，保留原有内容。保存后重启 REAPER。
+1. Copy `Pitch Guide.jsfx` to `Effects/Pitch Guide/` in the resource directory.
+2. Copy the three `.lua` files to `Scripts/Pitch Guide/`.
+3. Add the following block at the top of `Scripts/__startup.lua`, keeping any other startup code. Save and restart REAPER.
 
 ```lua
 do
-  local start = loadfile(reaper.GetResourcePath() .. "/Scripts/City Blue/Pitch Guide bridge.lua")
+  local start = loadfile(reaper.GetResourcePath() .. "/Scripts/Pitch Guide/Pitch Guide bridge.lua")
   if start then start() end
 end
 ```
 
-## 使用
+If a project saved with an earlier release still points to the old effect path, replace that instance in the Input FX chain with the newly installed Pitch Guide and select the MIDI reference again.
 
-1. 在话筒轨的 **Input FX** 中加入 **JS: Pitch Guide (microphone)**，选择话筒硬件输入并给轨道启用录音预备。
-2. 打开插件，在 **MIDI reference** 下拉菜单里选一条包含 MIDI item 的轨道。参考轨可以保持静音，无需设置 MIDI Send。保存工程时会记住每个实例选中的轨道。
-3. 播放或录音时，参考音符从右向左滚动。亮点随你唱出的音高上下移动，并在时间线左侧留下轨迹。唱准的部分填成青绿色，唱偏的轨迹显示为橙色，停声时轨迹断开。
-4. 暂停或停止后，轨迹会留在工程时间轴上。停止后可移动 REAPER 的编辑光标来回看其他位置。重唱时，指针经过的位置会被新一遍覆盖，经过时没唱的位置会留出空白。旧轨迹以较淡的颜色显示，并在本次打开工程期间保留。
+## Usage
 
-插件按有参考音符的区间计算得分。用 **Tolerance** 调整音准容差，用 **Mic delay compensation** 校准话筒延迟。
+1. Add **JS: Pitch Guide (microphone)** to the microphone track's **Input FX**. Select your hardware input and arm the track.
+2. Use the **MIDI reference** menu to choose a track that contains MIDI items. The reference may stay muted and requires no MIDI send. Saving the project stores each instance's selection.
+3. On playback or record, the notes scroll from right to left. The dot follows your pitch and leaves a trail. In-tune sections fill in teal, off-pitch traces are orange, and the trace breaks during silence.
+4. Pause holds the current view. Stop follows REAPER's edit cursor, which normally returns to the playback start when using Space. The trace stays at its original times for the current project session. Replay overwrites just the positions the playhead passes, including with silence when you leave a section unsung.
 
-## 工作方式
+The score covers intervals with reference notes. Use **Tolerance** to set the pitch tolerance and **Mic delay compensation** to align microphone timing.
 
-Bridge 是一个随 REAPER 启动的 Lua ReaScript。它从工程读取轨道、MIDI item 和音符，将音符的工程时间和音高经共享内存交给 JSFX。JSFX 处理话筒音高检测、走带和打分。
+## How it works
 
-如果界面一直显示 **Connecting to REAPER...**，检查 `Scripts/__startup.lua` 里的启动代码，然后重启 REAPER。
+The Lua bridge reads MIDI items from the project and sends note timing and pitch to the JSFX through shared memory. The JSFX handles microphone pitch detection, display, and scoring.
+
+If **Connecting to REAPER...** stays on screen, check the bridge entry in `Scripts/__startup.lua` and restart REAPER.

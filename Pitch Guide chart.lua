@@ -1,6 +1,6 @@
--- Shared chart model for the action and the City Blue practice project.
+-- Shared MIDI chart model for the action and bridge.
 local R = reaper
-local Guide = {fx = "City Blue/Pitch Guide.jsfx", memory = "CityBluePitchGuide_v1",
+local Guide = {fx = "Pitch Guide/Pitch Guide.jsfx", memory = "PitchGuide_v1",
                slot_size = 16384, max_notes = 4096, rec = 0x1000000}
 
 function Guide.has_midi(track)

@@ -1,6 +1,6 @@
 -- Keeps each Pitch Guide instance connected to its selected MIDI items, including on muted tracks.
 local R = reaper
-local section = "CityBluePitchGuide"
+local section = "PitchGuide"
 if R.GetExtState(section, "Bridge") == "running" then return end
 
 local dir = debug.getinfo(1, "S").source:match("^@(.+[/\\])")

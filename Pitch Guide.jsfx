@@ -1,6 +1,6 @@
 desc:Pitch Guide (microphone)
 tags:analysis tuner
-options:gmem=CityBluePitchGuide_v1
+options:gmem=PitchGuide_v1
 in_pin:Microphone L
 in_pin:Microphone R
 out_pin:Microphone L
@@ -182,6 +182,7 @@ function record_frame(sec) local(ix,j,a,b,margin,expected,offset,accuracy)(
     );
   );
   latch_frame(sec);
+  pitch>=0 ? have_trace=1;
   frame_time=sec;
   frame_pitch=pitch>=0 && expected>=0 && slider5 ? expected+error_cents/100 : pitch;
   frame_match=expected<0 ? -1 : pitch>=0 && abs(error_cents)<=slider1 ? 1 : 0;
@@ -222,8 +223,6 @@ running ? (
   previous_start=block_time;
   prev_time=block_time+block_seconds*project_rate;
   last_play_position=prev_time-analysis_delay*project_rate;
-  last_play_edit=gmem[bank+3];
-  hold_end=1;
 );
 clear_score ? reset_run();
 previous_transport=transport;
@@ -337,9 +336,8 @@ audio_live=audio_tick>0 && audio_age<max(.15,2*block_seconds);
 playing=audio_live && (transport&1)!=0;
 paused=(transport&2)!=0;
 edit_position=linked ? gmem[ui_bank+3] : block_time;
-!playing && !paused && linked && abs(edit_position-last_play_edit)>.0001 ? hold_end=0;
 view_now=playing ? block_time+(min(block_seconds,max(0,audio_age))-analysis_delay)*project_rate
-  : hold_end || paused ? last_play_position : edit_position;
+  : paused ? last_play_position : edit_position;
 playing && have_frame ? view_now=max(view_now,frame_time);
 live_dot=playing && have_frame && frame_pitch>=0 && view_now-frame_time<max(.075,3*sample_spacing);
 paused ? strcpy(#status,"Paused")
@@ -489,7 +487,7 @@ live_dot ? (
 gfx_set(.59,.68,.77,1);
 view_count>0 ? strcpy(#hint,paused ? "Paused  /  review your pitch trace"
   : playing ? "Sing along to the reference notes"
-  : hold_end ? "Trace held  /  replay to replace"
+  : have_trace ? "Trace held  /  replay to replace"
   : "Arm the microphone track, then press Play or Record")
 : !linked ? strcpy(#hint,"Waiting for the Pitch Guide background script")
 : gmem[ui_bank+15]==1 ? strcpy(#hint,"This reference exceeds 4096 notes.")
