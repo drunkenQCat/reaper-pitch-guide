@@ -37,6 +37,7 @@ If a project saved with an earlier release still points to the old effect path, 
 2. Use the **MIDI reference** menu to choose a track that contains MIDI items. The reference may stay muted and requires no MIDI send. Saving the project stores each instance's selection.
 3. On playback or record, the notes scroll from right to left. The dot follows your pitch and leaves a trail. In-tune sections fill in teal, off-pitch traces are orange, and the trace breaks during silence.
 4. Pause holds the current view. Stop follows REAPER's edit cursor, which normally returns to the playback start when using Space. The trace stays at its original times for the current project session. Replay overwrites just the positions the playhead passes, including with silence when you leave a section unsung.
+5. While paused or stopped, drag the plot left or right or use the mouse wheel over it to review the trace. **Back to playhead** returns to REAPER's current position. Resuming playback also returns to the playhead.
 
 The score covers intervals with reference notes. Use **Tolerance** to set the pitch tolerance and **Mic delay compensation** to align microphone timing.
 

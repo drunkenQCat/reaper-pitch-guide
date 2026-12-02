@@ -182,7 +182,11 @@ function record_frame(sec) local(ix,j,a,b,margin,expected,offset,accuracy)(
     );
   );
   latch_frame(sec);
-  pitch>=0 ? have_trace=1;
+  pitch>=0 ? (
+    trace_first_time=have_trace ? min(trace_first_time,sec) : sec;
+    trace_last_time=have_trace ? max(trace_last_time,sec) : sec;
+    have_trace=1;
+  );
   frame_time=sec;
   frame_pitch=pitch>=0 && expected>=0 && slider5 ? expected+error_cents/100 : pitch;
   frame_match=expected<0 ? -1 : pitch>=0 && abs(error_cents)<=slider1 ? 1 : 0;
@@ -298,6 +302,10 @@ function choose_reference(bank, catalog, selected, popup_x, popup_y)
 );
 function nx(t) (left+(t-view_start)*pixels_per_second;);
 function ny(n) (y_bottom-(n-low_pitch+.5)*row_height;);
+function time_label(sec,output) local(centiseconds)(
+  centiseconds=floor(abs(sec)*100+.5);
+  sprintf(output,"%s%d:%05.2f",sec<0 ? "-" : "",floor(centiseconds/6000),(centiseconds%6000)*.01);
+);
 function trace_y(n) (min(y_bottom-7,max(y_top+7,ny(n))););
 function note_bar(a,b,y,height) local(radius)(
   radius=min(height*.5,(b-a)*.5);
@@ -371,18 +379,59 @@ gfx_x=picker_x+10; gfx_y=66;
 gfx_drawstr(#reference,0,picker_right-25,90);
 gfx_triangle(picker_right-17,72,picker_right-9,72,picker_right-13,77);
 mouse_down=mouse_cap&1;
-linked && picker_hover && mouse_down && !picker_held ?
+mouse_pressed=mouse_down && !mouse_held;
+linked && picker_hover && mouse_pressed ?
   choose_reference(ui_bank,gmem[ui_bank+12],gmem[ui_bank+11],picker_x,picker_y+32);
-picker_held=mouse_down;
 
 left=47; right=max(left+1,gfx_w-15);
 y_top=107; y_bottom=max(y_top+16,gfx_h-31);
 past_seconds=2.2; future_seconds=4.0;
-view_start=view_now-past_seconds; view_end=view_now+future_seconds;
 pixels_per_second=(right-left)/(past_seconds+future_seconds);
+
+// Browsing offsets the view only. The pointer always marks REAPER's position.
+mode=playing ? 1 : paused ? 2 : 0;
+playing || mode!=previous_mode || abs(view_now-previous_anchor)>.001 ? (
+  browsing=0;
+  dragging=0;
+);
+previous_mode=mode;
+previous_anchor=view_now;
+!browsing ? review_position=view_now;
+plot_hover=mouse_x>=left && mouse_x<right && mouse_y>=y_top && mouse_y<y_bottom;
+back_x=16; back_y=gfx_h-27; back_w=120; back_h=22;
+back_hover=mouse_x>=back_x && mouse_x<back_x+back_w && mouse_y>=back_y && mouse_y<back_y+back_h;
+wheel=(mouse_hwheel-mouse_wheel)/120;
+mouse_hwheel=mouse_wheel=0;
+!playing ? (
+  browsing && back_hover && mouse_pressed ? (
+    review_position=view_now;
+    dragging=0;
+  );
+  plot_hover && mouse_pressed ? (
+    dragging=1;
+    drag_x=mouse_x;
+  );
+  dragging ? (
+    review_position+=(drag_x-mouse_x)/pixels_per_second;
+    drag_x=mouse_x;
+  );
+  plot_hover && wheel!=0 ? review_position+=wheel*1.25;
+  lower_bound=min(0,min(view_now,trace_first_time));
+  reference_end=view_count>0 ? view_data[(view_count-1)*3+1] : 0;
+  upper_bound=max(view_now,max(reference_end,trace_last_time));
+  review_position=min(upper_bound,max(lower_bound,review_position));
+  browsing=abs(review_position-view_now)>.005;
+);
+!mouse_down ? dragging=0;
+mouse_held=mouse_down;
+view_position=browsing ? review_position : view_now;
+view_start=view_position-past_seconds; view_end=view_position+future_seconds;
 playhead_x=nx(view_now);
 gfx_set(.081,.109,.146,1); gfx_rect(left,y_top,right-left,y_bottom-y_top);
-gfx_set(.101,.139,.181,1); gfx_rect(playhead_x,y_top,right-playhead_x,y_bottom-y_top);
+ahead_x=max(left,playhead_x);
+ahead_x<right ? (
+  gfx_set(.101,.139,.181,1); gfx_rect(ahead_x,y_top,right-ahead_x,y_bottom-y_top);
+);
 j=find_note(view_start,view_data,view_count);
 // Keep the pitch scale steady for a whole take, including across rests.
 !scale_ready || paint_count>=0 || scale_data!=view_data || scale_count!=view_count ? (
@@ -425,9 +474,11 @@ while(k<view_count && view_data[k*3]<view_end) (
   k+=1;
 );
 
-gfx_set(.64,.83,.90,.52); gfx_line(playhead_x,y_top,playhead_x,y_bottom,1);
-gfx_set(.66,.93,.88,1);
-gfx_triangle(playhead_x-4,y_top,playhead_x+4,y_top,playhead_x,y_top+5);
+playhead_x>=left && playhead_x<=right ? (
+  gfx_set(.64,.83,.90,.52); gfx_line(playhead_x,y_top,playhead_x,y_bottom,1);
+  gfx_set(.66,.93,.88,1);
+  gfx_triangle(playhead_x-4,y_top,playhead_x+4,y_top,playhead_x,y_top+5);
+);
 
 // Draw retained strokes on both sides of the pointer, including after playback stops.
 cell=max(0,trace_cell(view_start));
@@ -484,17 +535,27 @@ live_dot ? (
   );
 );
 
-gfx_set(.59,.68,.77,1);
-view_count>0 ? strcpy(#hint,paused ? "Paused  /  review your pitch trace"
-  : playing ? "Sing along to the reference notes"
-  : have_trace ? "Trace held  /  replay to replace"
+view_count>0 || have_trace ? strcpy(#hint,playing ? "Sing along to the reference notes"
+  : paused || have_trace ? "Drag or scroll to review"
   : "Arm the microphone track, then press Play or Record")
 : !linked ? strcpy(#hint,"Waiting for the Pitch Guide background script")
 : gmem[ui_bank+15]==1 ? strcpy(#hint,"This reference exceeds 4096 notes.")
 : gmem[ui_bank+15]==2 ? strcpy(#hint,"The reference has no active MIDI notes.")
 : strcpy(#hint,"Choose a reference above. Muted tracks work too.");
-label(16,gfx_h-22,#hint);
-seconds=max(0,view_now);
-sprintf(#clock,"%d:%05.2f",floor(seconds/60),seconds%60);
+browsing ? (
+  time_label(view_start,#from_time);
+  time_label(view_end,#to_time);
+  sprintf(#clock,"%s  -  %s",#from_time,#to_time);
+  back_hover ? gfx_set(.18,.27,.34,1) : gfx_set(.123,.177,.228,1);
+  gfx_rect(back_x,back_y,back_w,back_h);
+  gfx_set(.30,.44,.53,1); gfx_rect(back_x,back_y,back_w,back_h,0);
+  gfx_set(.89,.94,.98,1);
+  label(back_x+9,gfx_h-22,"Back to playhead");
+) : time_label(max(0,view_now),#clock);
 gfx_measurestr(#clock,tw,th);
+gfx_set(.59,.68,.77,1);
+!browsing ? (
+  gfx_x=16; gfx_y=gfx_h-22;
+  gfx_drawstr(#hint,0,right-tw-10,gfx_h);
+);
 label(right-tw,gfx_h-22,#clock);
