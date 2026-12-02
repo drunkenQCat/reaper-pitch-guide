@@ -21,10 +21,12 @@ max_notes=4096;
 chart=0;
 ring=14000;
 difference=16048;
-history=16560;
 screen_chart=18000;
+trace_buffer=31000;
+trace_step=.020;
+trace_origin=-300;
+trace_cells=floor((__memtop()-trace_buffer)/2);
 ring_mask=2047;
-history_size=256;
 pitch=-1;
 error_cents=999;
 target=-1;
@@ -64,8 +66,26 @@ function find_note(t,data,count) local(lo,hi,mid)(
 function reset_run() (
   score_sum=0;
   score_frames=0;
-  head=0;
+  have_frame=0;
+  trace_pass+=1;
   clear_score=0;
+);
+
+function trace_cell(sec) (floor((sec-trace_origin)/trace_step+.5););
+
+function latch_frame(sec) local(cell,first,i,address,continuous)(
+  cell=trace_cell(sec);
+  // A seek starts a separate stroke. Only continuous playback covers intervening cells.
+  continuous=have_frame && sec>=frame_time && sec-frame_time<=1.5*sample_spacing+.009;
+  have_frame && !continuous ? trace_pass+=1;
+  first=continuous ? min(cell,trace_cell(frame_time)+1) : cell;
+  i=max(0,first);
+  loop(max(0,min(cell,trace_cells-1)-i+1),
+    address=trace_buffer+i*2;
+    address[0]=pitch+1;
+    address[1]=trace_pass;
+    i+=1;
+  );
 );
 
 function configure_rate() (
@@ -140,7 +160,7 @@ function estimate_pitch() local(tau,i,j,old,new,x,total,energy,weighted,best,lag
   result;
 );
 
-function record_frame(sec) local(ix,j,a,b,margin,expected,offset,accuracy,p)(
+function record_frame(sec) local(ix,j,a,b,margin,expected,offset,accuracy)(
   ix=find_note(sec,chart,note_count);
   j=ix*3;
   expected=-1;
@@ -161,12 +181,11 @@ function record_frame(sec) local(ix,j,a,b,margin,expected,offset,accuracy,p)(
       score_frames+=1;
     );
   );
-  p=history+(head%history_size)*3;
-  p[0]=sec;
-  // Project-relative display also folds a sung octave if the switch is on.
-  p[1]=pitch>=0 && expected>=0 && slider5 ? expected+error_cents/100 : pitch;
-  p[2]=expected<0 ? -1 : pitch>=0 && abs(error_cents)<=slider1 ? ix+1 : 0;
-  head+=1;
+  latch_frame(sec);
+  frame_time=sec;
+  frame_pitch=pitch>=0 && expected>=0 && slider5 ? expected+error_cents/100 : pitch;
+  frame_match=expected<0 ? -1 : pitch>=0 && abs(error_cents)<=slider1 ? 1 : 0;
+  have_frame=1;
 );
 
 @slider
@@ -202,6 +221,9 @@ running && ((previous_transport&3)==0 ||
 running ? (
   previous_start=block_time;
   prev_time=block_time+block_seconds*project_rate;
+  last_play_position=prev_time-analysis_delay*project_rate;
+  last_play_edit=gmem[bank+3];
+  hold_end=1;
 );
 clear_score ? reset_run();
 previous_transport=transport;
@@ -314,14 +336,12 @@ audio_age=time_precise()-audio_tick;
 audio_live=audio_tick>0 && audio_age<max(.15,2*block_seconds);
 playing=audio_live && (transport&1)!=0;
 paused=(transport&2)!=0;
-sample_head=head;
-reviewing=(playing || paused) && sample_head>0;
-latest=history+((max(1,sample_head)-1)%history_size)*3;
+edit_position=linked ? gmem[ui_bank+3] : block_time;
+!playing && !paused && linked && abs(edit_position-last_play_edit)>.0001 ? hold_end=0;
 view_now=playing ? block_time+(min(block_seconds,max(0,audio_age))-analysis_delay)*project_rate
-  : paused ? prev_time-analysis_delay*project_rate
-  : linked ? gmem[ui_bank+3] : block_time;
-reviewing ? view_now=max(view_now,latest[0]);
-live_dot=playing && reviewing && latest[1]>=0 && view_now-latest[0]<max(.075,3*sample_spacing);
+  : hold_end || paused ? last_play_position : edit_position;
+playing && have_frame ? view_now=max(view_now,frame_time);
+live_dot=playing && have_frame && frame_pitch>=0 && view_now-frame_time<max(.075,3*sample_spacing);
 paused ? strcpy(#status,"Paused")
 : target>=0 && playing ? (
   note_label(target,#expected);
@@ -407,53 +427,59 @@ while(k<view_count && view_data[k*3]<view_end) (
   k+=1;
 );
 
-// Fill only the amount of a particular reference note actually sung in tune.
-sample_count=reviewing ? min(sample_head,history_size) : 0;
-k=sample_head-sample_count;
-gfx_set(.18,.80,.61,1);
-loop(sample_count,
-  p=history+(k%history_size)*3;
-  match=p[2];
-  match>0 && match<=view_count ? (
-    reference=(match-1)*3;
-    a=nx(max(view_data[reference],p[0]-.5*sample_spacing));
-    b=nx(min(view_data[reference+1],min(view_now,p[0]+.5*sample_spacing)));
-    a=max(left,a); b=min(right,b);
-    y=ny(view_data[reference+2]);
-    b>a ? gfx_rect(a,y-.36*bar_height,b-a,.72*bar_height);
-  );
-  k+=1;
-);
-
 gfx_set(.64,.83,.90,.52); gfx_line(playhead_x,y_top,playhead_x,y_bottom,1);
 gfx_set(.66,.93,.88,1);
 gfx_triangle(playhead_x-4,y_top,playhead_x+4,y_top,playhead_x,y_top+5);
 
-k=sample_head-sample_count;
+// Draw retained strokes on both sides of the pointer, including after playback stops.
+cell=max(0,trace_cell(view_start));
+last_cell=min(trace_cells-1,trace_cell(view_end));
+reference=j*3;
 old_valid=0;
-loop(sample_count,
-  p=history+(k%history_size)*3;
-  sample_time=p[0];
-  x=nx(sample_time); y=trace_y(p[1]);
-  valid=p[1]>=0 && x>=left && x<=playhead_x+.01;
+loop(max(0,last_cell-cell+1),
+  p=trace_buffer+cell*2;
+  sample_time=trace_origin+cell*trace_step;
+  x=nx(sample_time);
+  valid=p[0]>0 && x>=left && x<=right;
   valid ? (
-    trace_color(p[2],1);
-    old_valid && sample_time>old_time && sample_time-old_time<sample_spacing*1.9 ? (
+    stroke=p[1];
+    opacity=stroke==trace_pass ? 1 : .56;
+    draw_pitch=p[0]-1;
+    while(reference<view_count*3 && view_data[reference+1]<=sample_time) (reference+=3;);
+    match=-1;
+    reference<view_count*3 && view_data[reference]<=sample_time ? (
+      midi_pitch=view_data[reference+2];
+      difference_pitch=draw_pitch-midi_pitch;
+      slider5 ? difference_pitch-=12*floor(difference_pitch/12+.5);
+      draw_pitch=midi_pitch+difference_pitch;
+      match=abs(difference_pitch)*100<=slider1;
+      match ? (
+        a=max(left,nx(max(view_data[reference],sample_time-trace_step*.5)));
+        b=min(right,nx(min(view_data[reference+1],sample_time+trace_step*.5)));
+        gfx_set(.18,.80,.61,opacity);
+        b>a ? gfx_rect(a,ny(midi_pitch)-.36*bar_height,b-a,.72*bar_height);
+      );
+    );
+    y=trace_y(draw_pitch);
+    trace_color(match,opacity);
+    old_valid && old_stroke==stroke ? (
       gfx_line(old_x,old_y,x,y,1);
       gfx_line(old_x,old_y+1,x,y+1,1);
     ) : gfx_circle(x,y,1.5,1,1);
+    old_stroke=stroke;
+    old_y=y;
   );
-  old_valid=valid; old_x=x; old_y=y; old_time=sample_time;
-  k+=1;
+  old_valid=valid; old_x=x;
+  cell+=1;
 );
 live_dot ? (
-  y=trace_y(latest[1]);
-  trace_color(latest[2],.19); gfx_circle(playhead_x,y,12,1,1);
-  trace_color(latest[2],.34); gfx_circle(playhead_x,y,8,1,1);
-  trace_color(latest[2],1);
-  gfx_line(nx(latest[0]),y,playhead_x,y,1);
+  y=trace_y(frame_pitch);
+  trace_color(frame_match,.19); gfx_circle(playhead_x,y,12,1,1);
+  trace_color(frame_match,.34); gfx_circle(playhead_x,y,8,1,1);
+  trace_color(frame_match,1);
+  gfx_line(nx(frame_time),y,playhead_x,y,1);
   gfx_circle(playhead_x,y,4.5,1,1);
-  outside=ny(latest[1])-y;
+  outside=ny(frame_pitch)-y;
   abs(outside)>1 ? (
     direction=outside>0 ? 1 : -1;
     gfx_triangle(playhead_x-3,y+direction*2,playhead_x+3,y+direction*2,playhead_x,y+direction*7);
@@ -463,6 +489,7 @@ live_dot ? (
 gfx_set(.59,.68,.77,1);
 view_count>0 ? strcpy(#hint,paused ? "Paused  /  review your pitch trace"
   : playing ? "Sing along to the reference notes"
+  : hold_end ? "Trace held  /  replay to replace"
   : "Arm the microphone track, then press Play or Record")
 : !linked ? strcpy(#hint,"Waiting for the Pitch Guide background script")
 : gmem[ui_bank+15]==1 ? strcpy(#hint,"This reference exceeds 4096 notes.")
