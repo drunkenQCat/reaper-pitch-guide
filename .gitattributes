@@ -1,0 +1,2 @@
+install/install.sh text eol=lf
+install/startup.lua text eol=lf

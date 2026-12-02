@@ -1,33 +1,43 @@
 # Pitch Guide for REAPER
 
-[English](README.md)
+[English](README.en.md)
 
 用 REAPER 练唱或录音时，Pitch Guide 会显示滚动的参考旋律、话筒音高和实时得分。每个实例可以选一条 MIDI 参考轨，参考轨静音时也可以用来打分。
 
-![Pitch Guide 的参考旋律与实时音高走带](Pitch%20Guide%20-%20Live%20trace.jpg)
-
 ## 安装
 
-使用 REAPER 7。Windows 下，在仓库目录运行安装脚本，然后重启 REAPER。脚本会把 JSFX 和 ReaScript 复制到资源目录，并让 Bridge 随 REAPER 自动启动。
+使用 REAPER 7，先启动一次以建立资源目录。可以从 REAPER 的 **Options → Show REAPER resource path in explorer/finder** 查看实际目录。
+
+在仓库根目录运行对应平台的安装脚本，然后重启 REAPER。安装脚本会复制插件文件，并把 Bridge 的启动代码合并到现有启动脚本中。
+
+**Windows**
 
 ```powershell
-.\Install.ps1
+.\install\Install.ps1
+# 便携版或自定义资源目录
+.\install\Install.ps1 -ResourcePath 'D:\REAPER Portable'
 ```
 
-便携版 REAPER 可以用 `-ResourcePath` 指定资源目录。在 REAPER 中选择 **Options → Show REAPER resource path in explorer/finder** 可以找到该目录。
+**macOS 和 Linux**
+
+```sh
+sh install/install.sh
+# 便携版或自定义资源目录
+sh install/install.sh "/path/to/REAPER resource directory"
+```
+
+| 系统 | 默认资源目录 |
+| --- | --- |
+| Windows | `%APPDATA%\REAPER` |
+| macOS | `~/Library/Application Support/REAPER` |
+| Linux | `~/.config/REAPER`，设置了 `XDG_CONFIG_HOME` 时用 `$XDG_CONFIG_HOME/REAPER` |
 
 ### 手动安装
 
-1. 把 `Pitch Guide.jsfx` 复制到资源目录的 `Effects/Pitch Guide/`。
-2. 把三个 `.lua` 文件复制到 `Scripts/Pitch Guide/`。
-3. 在 `Scripts/__startup.lua` 的开头加入以下代码，并保留已有的其他启动代码。保存后重启 REAPER。
-
-```lua
-do
-  local start = loadfile(reaper.GetResourcePath() .. "/Scripts/Pitch Guide/Pitch Guide bridge.lua")
-  if start then start() end
-end
-```
+1. 把仓库里的 [Effects/Pitch Guide](../Effects/Pitch%20Guide) 文件夹复制到 REAPER 资源目录的 `Effects/` 下。
+2. 把仓库里的 [Scripts/Pitch Guide](../Scripts/Pitch%20Guide) 文件夹复制到 REAPER 资源目录的 `Scripts/` 下。
+3. 把[启动代码](../install/startup.lua)加到 `Scripts/__startup.lua` 开头。更新时替换原先两条 Pitch Guide 标记之间的整段代码。如果没有启动文件，就新建文件并粘贴这段代码。
+4. 重启 REAPER。
 
 如果旧工程仍引用以前的插件路径，在 Input FX 中用新版 Pitch Guide 替换原实例，再重新选择 MIDI 参考轨。
 
