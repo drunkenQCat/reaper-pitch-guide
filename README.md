@@ -2,7 +2,7 @@
 
 用 REAPER 练唱和录音时，显示参考旋律、话筒音高和当前得分。每个 Pitch Guide 实例可以选择一条参考 MIDI 轨，轨道静音时也可以用来打分。
 
-![Pitch Guide 的 MIDI reference 下拉菜单](Pitch%20Guide%20-%20MIDI%20reference.jpg)
+![Pitch Guide 的实时音高走带](Pitch%20Guide%20-%20Live%20trace.jpg)
 
 ## 安装
 
@@ -31,7 +31,9 @@ end
 
 1. 在话筒轨的 **Input FX** 中加入 **JS: Pitch Guide (microphone)**，选择话筒硬件输入并给轨道启用录音预备。
 2. 打开插件，在 **MIDI reference** 下拉菜单里选一条包含 MIDI item 的轨道。参考轨可以保持静音，无需设置 MIDI Send。保存工程时会记住每个实例选中的轨道。
-3. 播放或录音时，看绿色参考音符和实时音高线。插件按有参考音符的区间计算得分，可以用 **Tolerance** 调整音准容差，用 **Mic delay compensation** 校准话筒延迟。
+3. 播放或录音时，参考音符从右向左滚动。亮点随你唱出的音高上下移动，并在时间线左侧留下轨迹。唱准的部分填成青绿色，唱偏的轨迹显示为橙色，停声时轨迹断开。暂停可查看刚唱过的部分。
+
+插件按有参考音符的区间计算得分。用 **Tolerance** 调整音准容差，用 **Mic delay compensation** 校准话筒延迟。
 
 ## 工作方式
 

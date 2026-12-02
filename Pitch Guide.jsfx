@@ -65,7 +65,6 @@ function reset_run() (
   score_sum=0;
   score_frames=0;
   head=0;
-  history_count=0;
   clear_score=0;
 );
 
@@ -166,9 +165,8 @@ function record_frame(sec) local(ix,j,a,b,margin,expected,offset,accuracy,p)(
   p[0]=sec;
   // Project-relative display also folds a sung octave if the switch is on.
   p[1]=pitch>=0 && expected>=0 && slider5 ? expected+error_cents/100 : pitch;
-  p[2]=pitch>=0 && expected>=0 ? abs(error_cents)<=slider1 : -1;
+  p[2]=expected<0 ? -1 : pitch>=0 && abs(error_cents)<=slider1 ? ix+1 : 0;
   head+=1;
-  history_count=min(history_size,history_count+1);
 );
 
 @slider
@@ -184,16 +182,30 @@ file_mem(0,chart,note_count*3);
 @block
 chart_update();
 srate!=rate_seen ? configure_rate();
-running=(play_state&1)!=0;
+bank=slider6*slot_size;
+project_rate=slider7>0 && gmem[bank]==slider7 ? gmem[bank+13] : 0;
+project_rate<=0 ? project_rate=1;
+block_seconds=samplesblock/srate;
+analysis_delay=.5*span/analysis_rate+slider2*.001;
+sample_spacing=hop/analysis_rate*project_rate;
 block_time=play_position;
 block_sample=0;
-running && (!was_running || abs(block_time-prev_time)>max(.1,2*samplesblock/srate)) ? (
+transport=play_state;
+running=(transport&1)!=0;
+running && ((previous_transport&3)==0 ||
+  block_time<previous_start-.003 ||
+  abs(block_time-prev_time)>max(.050,2*block_seconds*project_rate)) ? (
   reset_run();
   in_window=0;
+  ring_head=0;
+);
+running ? (
+  previous_start=block_time;
+  prev_time=block_time+block_seconds*project_rate;
 );
 clear_score ? reset_run();
-prev_time=block_time+samplesblock/srate;
-was_running=running;
+previous_transport=transport;
+audio_tick=time_precise();
 
 @sample
 mic=slider4 ? spl1 : spl0;
@@ -210,8 +222,7 @@ step>=decimate ? (
   hop_left<=0 ? (
     hop_left=hop;
     pitch=estimate_pitch();
-    running && note_count>0 ? record_frame(block_time+block_sample/srate-.5*span/analysis_rate-slider2*.001);
-    bank=slider6*slot_size;
+    running ? record_frame(block_time+(block_sample/srate-analysis_delay)*project_rate);
     slider7>0 && gmem[bank]==slider7 ? (
       gmem[bank+8]=pitch; gmem[bank+9]=score_sum; gmem[bank+10]=score_frames;
     );
@@ -266,10 +277,20 @@ function choose_reference(bank, catalog, selected, popup_x, popup_y)
 );
 function nx(t) (left+(t-view_start)*pixels_per_second;);
 function ny(n) (y_bottom-(n-low_pitch+.5)*row_height;);
+function trace_y(n) (min(y_bottom-7,max(y_top+7,ny(n))););
+function note_bar(a,b,y,height) local(radius)(
+  radius=min(height*.5,(b-a)*.5);
+  gfx_rect(a+radius,y-radius,max(0,b-a-2*radius),2*radius);
+  gfx_circle(a+radius,y,radius,1,1);
+  gfx_circle(b-radius,y,radius,1,1);
+);
+function trace_color(match,opacity)(
+  match>0 ? gfx_set(.81,1,.94,opacity)
+  : match==0 ? gfx_set(1,.68,.38,opacity)
+  : gfx_set(.75,.83,.96,opacity);
+);
 function note_label(pitch_value,output) local(n)(
   n=floor(pitch_value+.5);
-
-
   n%12==0 ? strcpy(#pc,"C") : n%12==1 ? strcpy(#pc,"C#") :
   n%12==2 ? strcpy(#pc,"D") : n%12==3 ? strcpy(#pc,"Eb") :
   n%12==4 ? strcpy(#pc,"E") : n%12==5 ? strcpy(#pc,"F") :
@@ -289,18 +310,28 @@ paint_count=ui.read_chart(screen_chart);
 paint_count>=0 ? screen_count=paint_count;
 view_data=ui.token==slider7 && ui.revision>0 ? screen_chart : chart;
 view_count=view_data==screen_chart ? screen_count : note_count;
-playing=(play_state&1)!=0;
-view_now=block_time;
-!playing && linked ? view_now=gmem[ui_bank+3];
-target>=0 && playing ? (
+audio_age=time_precise()-audio_tick;
+audio_live=audio_tick>0 && audio_age<max(.15,2*block_seconds);
+playing=audio_live && (transport&1)!=0;
+paused=(transport&2)!=0;
+sample_head=head;
+reviewing=(playing || paused) && sample_head>0;
+latest=history+((max(1,sample_head)-1)%history_size)*3;
+view_now=playing ? block_time+(min(block_seconds,max(0,audio_age))-analysis_delay)*project_rate
+  : paused ? prev_time-analysis_delay*project_rate
+  : linked ? gmem[ui_bank+3] : block_time;
+reviewing ? view_now=max(view_now,latest[0]);
+live_dot=playing && reviewing && latest[1]>=0 && view_now-latest[0]<max(.075,3*sample_spacing);
+paused ? strcpy(#status,"Paused")
+: target>=0 && playing ? (
   note_label(target,#expected);
-  pitch>=0 ? (
+  live_dot ? (
     note_label(pitch,#sung);
-    sprintf(#status,"%s  /  %s   %+d cents",#expected,#sung,floor(error_cents+.5));
-  ) : sprintf(#status,"%s  /  waiting for voice",#expected);
+    sprintf(#status,"Target %s   |   Voice %s   %+d cents",#expected,#sung,floor(error_cents+.5));
+  ) : sprintf(#status,"Target %s   |   Waiting for voice",#expected);
 ) : (
-  pitch>=0 ? (note_label(pitch,#sung); sprintf(#status,"Mic  %s",#sung);)
-           : strcpy(#status,"Mic  --");
+  pitch>=0 && audio_live ? (note_label(pitch,#sung); sprintf(#status,"Voice %s",#sung);)
+    : strcpy(#status,"Waiting for voice");
 );
 gfx_set(.70,.79,.87,1); label(16,37,#status);
 score_frames>0 ? sprintf(#score,"Score  %d%%",floor(100*score_sum/score_frames+.5)) : strcpy(#score,"Score  --");
@@ -327,27 +358,39 @@ linked && picker_hover && mouse_down && !picker_held ?
 picker_held=mouse_down;
 
 left=47; right=max(left+1,gfx_w-15);
-y_top=102; y_bottom=max(y_top+1,gfx_h-28);
-view_start=view_now-1.5; view_end=view_now+4.5;
-pixels_per_second=(right-left)/6;
-gfx_set(.088,.111,.145,1); gfx_rect(left,y_top,right-left,y_bottom-y_top);
+y_top=107; y_bottom=max(y_top+16,gfx_h-31);
+past_seconds=2.2; future_seconds=4.0;
+view_start=view_now-past_seconds; view_end=view_now+future_seconds;
+pixels_per_second=(right-left)/(past_seconds+future_seconds);
+playhead_x=nx(view_now);
+gfx_set(.081,.109,.146,1); gfx_rect(left,y_top,right-left,y_bottom-y_top);
+gfx_set(.101,.139,.181,1); gfx_rect(playhead_x,y_top,right-playhead_x,y_bottom-y_top);
 j=find_note(view_start,view_data,view_count);
-lo=128; hi=-1;
-k=j;
-while(k<view_count && view_data[k*3]<view_end) (
-  note=view_data[k*3+2]; lo=min(lo,note); hi=max(hi,note); k+=1;
+// Keep the pitch scale steady for a whole take, including across rests.
+!scale_ready || paint_count>=0 || scale_data!=view_data || scale_count!=view_count ? (
+  lo=128; hi=-1; k=0;
+  loop(view_count,
+    note=view_data[k*3+2];
+    lo=min(lo,note); hi=max(hi,note); k+=1;
+  );
+  lo>hi ? (lo=57; hi=69;);
+  center_pitch=.5*(lo+hi);
+  low_pitch=max(0,floor(min(lo-3,center_pitch-6)));
+  high_pitch=min(127,ceil(max(hi+3,center_pitch+6)));
+  scale_ready=1;
+  scale_data=view_data;
+  scale_count=view_count;
 );
-lo>hi ? (lo=57;hi=69;);
-center_pitch=.5*(lo+hi);
-low_pitch=max(0,floor(min(lo-2,center_pitch-6)));
-high_pitch=min(127,ceil(max(hi+2,center_pitch+6)));
 row_height=(y_bottom-y_top)/(high_pitch-low_pitch+1);
+bar_height=max(3,min(15,row_height*.69));
 n=low_pitch;
 gfx_setfont(2,"Arial",13);
 loop(high_pitch-low_pitch+1,
   y=ny(n)+row_height*.5;
-  gfx_set(.16,.205,.253,n%12==0 ? .9 : .52); gfx_line(left,y,right,y,1);
-  (n%12==0 || n%12==5 || n%12==9) && row_height>=6 ? (
+  n%12==0 || row_height>=12 ? (
+    gfx_set(.24,.34,.42,n%12==0 ? .63 : .3); gfx_line(left,y,right,y,1);
+  );
+  (n%12==0 || (row_height>=9 && (n%12==5 || n%12==9))) ? (
     note_label(n,#scale); gfx_set(.55,.66,.76,1); label(13,ny(n)-6,#scale);
   );
   n+=1;
@@ -359,26 +402,74 @@ while(n<view_end) (
 k=j;
 while(k<view_count && view_data[k*3]<view_end) (
   p=k*3; a=max(left,nx(view_data[p])); b=min(right,nx(view_data[p+1])); y=ny(view_data[p+2]);
-  view_data[p]<=view_now && view_data[p+1]>view_now ? gfx_set(.42,.86,.69,1) : gfx_set(.27,.59,.57,1);
-  gfx_rect(a,y-row_height*.31,max(1,b-a-1),max(2,row_height*.62));
+  view_data[p]<=view_now && view_data[p+1]>view_now ? gfx_set(.34,.59,.62,1) : gfx_set(.27,.39,.49,1);
+  b>a ? note_bar(a,b,y,bar_height);
   k+=1;
 );
-k=head-history_count;
-old_valid=0;
-loop(history_count,
+
+// Fill only the amount of a particular reference note actually sung in tune.
+sample_count=reviewing ? min(sample_head,history_size) : 0;
+k=sample_head-sample_count;
+gfx_set(.18,.80,.61,1);
+loop(sample_count,
   p=history+(k%history_size)*3;
-  x=nx(p[0]); y=ny(p[1]); valid=p[1]>=0 && x>=left && x<=right && y>=y_top && y<=y_bottom;
-  valid ? (
-    p[2]>0 ? gfx_set(.52,1,.78,1) : p[2]==0 ? gfx_set(1,.53,.39,1) : gfx_set(.68,.75,.86,.8);
-    old_valid && x>=old_x && x-old_x<pixels_per_second*.078 ? gfx_line(old_x,old_y,x,y,1) : gfx_circle(x,y,1.8,1,1);
+  match=p[2];
+  match>0 && match<=view_count ? (
+    reference=(match-1)*3;
+    a=nx(max(view_data[reference],p[0]-.5*sample_spacing));
+    b=nx(min(view_data[reference+1],min(view_now,p[0]+.5*sample_spacing)));
+    a=max(left,a); b=min(right,b);
+    y=ny(view_data[reference+2]);
+    b>a ? gfx_rect(a,y-.36*bar_height,b-a,.72*bar_height);
   );
-  old_valid=valid; old_x=x; old_y=y; k+=1;
+  k+=1;
 );
-gfx_set(.91,.94,1,.87); x=nx(view_now); gfx_line(x,y_top,x,y_bottom,1);
+
+gfx_set(.64,.83,.90,.52); gfx_line(playhead_x,y_top,playhead_x,y_bottom,1);
+gfx_set(.66,.93,.88,1);
+gfx_triangle(playhead_x-4,y_top,playhead_x+4,y_top,playhead_x,y_top+5);
+
+k=sample_head-sample_count;
+old_valid=0;
+loop(sample_count,
+  p=history+(k%history_size)*3;
+  sample_time=p[0];
+  x=nx(sample_time); y=trace_y(p[1]);
+  valid=p[1]>=0 && x>=left && x<=playhead_x+.01;
+  valid ? (
+    trace_color(p[2],1);
+    old_valid && sample_time>old_time && sample_time-old_time<sample_spacing*1.9 ? (
+      gfx_line(old_x,old_y,x,y,1);
+      gfx_line(old_x,old_y+1,x,y+1,1);
+    ) : gfx_circle(x,y,1.5,1,1);
+  );
+  old_valid=valid; old_x=x; old_y=y; old_time=sample_time;
+  k+=1;
+);
+live_dot ? (
+  y=trace_y(latest[1]);
+  trace_color(latest[2],.19); gfx_circle(playhead_x,y,12,1,1);
+  trace_color(latest[2],.34); gfx_circle(playhead_x,y,8,1,1);
+  trace_color(latest[2],1);
+  gfx_line(nx(latest[0]),y,playhead_x,y,1);
+  gfx_circle(playhead_x,y,4.5,1,1);
+  outside=ny(latest[1])-y;
+  abs(outside)>1 ? (
+    direction=outside>0 ? 1 : -1;
+    gfx_triangle(playhead_x-3,y+direction*2,playhead_x+3,y+direction*2,playhead_x,y+direction*7);
+  );
+);
+
 gfx_set(.59,.68,.77,1);
-view_count>0 ? sprintf(#hint,"%d target notes  /  %s",view_count,playing ? "listening" : "press Play or Record")
-: !linked ? strcpy(#hint,"Waiting for the Pitch Guide background script.")
+view_count>0 ? strcpy(#hint,paused ? "Paused  /  review your pitch trace"
+  : playing ? "Sing along to the reference notes"
+  : "Arm the microphone track, then press Play or Record")
+: !linked ? strcpy(#hint,"Waiting for the Pitch Guide background script")
 : gmem[ui_bank+15]==1 ? strcpy(#hint,"This reference exceeds 4096 notes.")
 : gmem[ui_bank+15]==2 ? strcpy(#hint,"The reference has no active MIDI notes.")
 : strcpy(#hint,"Choose a reference above. Muted tracks work too.");
-label(16,gfx_h-19,#hint);
+label(16,gfx_h-22,#hint);
+seconds=max(0,view_now);
+sprintf(#clock,"%d:%05.2f",floor(seconds/60),seconds%60);
+gfx_measurestr(#clock,tw,th);
+label(right-tw,gfx_h-22,#clock);

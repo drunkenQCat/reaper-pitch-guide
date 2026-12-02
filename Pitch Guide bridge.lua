@@ -182,6 +182,7 @@ end
 
 local function update_project(project, state, now)
   local cursor = R.GetCursorPositionEx(project)
+  local play_rate = R.Master_GetPlayRate(project)
   local revision = R.GetProjectStateChangeCount(project)
   if revision ~= state.revision then
     state.revision = revision
@@ -191,6 +192,7 @@ local function update_project(project, state, now)
     local base = link.base
     R.gmem_write(base + 3, cursor)
     R.gmem_write(base + 4, now)
+    R.gmem_write(base + 13, play_rate)
     local request = R.gmem_read(base + 7)
     if request ~= link.request then
       link.request = request
